@@ -1,9 +1,10 @@
-defaults:  
+defaults:
   - dataset: imagenet_zoom
   - model: resnet_v2 # resnet_v2_interpolate #resnet_v1  #alexnet 
   - secrets: keys
   - optional dataset_model: ${dataset}_${model}
   - override hydra/job_logging: custom
+  - _self_
 
 debug: true
 

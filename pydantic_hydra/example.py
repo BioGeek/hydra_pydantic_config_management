@@ -1,72 +1,57 @@
 import abc
+import json
 import logging
-import re
-import sys
 from pathlib import Path
-from typing import Any, Literal, Optional, Tuple, Type, TypeVar, Union
-import logging 
-from hydra.core.hydra_config import HydraConfig
+from typing import Any, Literal, Optional, Tuple, TypeVar, Union
 
-from omegaconf import DictConfig, OmegaConf
-from pydantic import (
-    BaseModel,
-    BaseSettings,
-    Field,
-    PositiveInt,
-    conint,
-    constr,
-    schema,
-    schema_json_of,
-    validator,
-)
-from pydantic.dataclasses import dataclass
-from pydantic.env_settings import SettingsSourceCallable
+from hydra.core.hydra_config import HydraConfig
+from omegaconf import OmegaConf
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic_settings import BaseSettings
 from typing_extensions import Annotated
 
 import hydra
-from hydra.core.config_store import ConfigStore
 
 log = logging.getLogger(__name__)
 
 
 class Secrets(BaseSettings):
-    api_key: str = Field("", env="api_key")
+    model_config = ConfigDict(env_nested_delimiter="_")
+
+    api_key: str = ""
     token: str
 
-    class Config:        
-        env_nested_delimiter = "_"
-
-        @classmethod
-        def customise_sources(
-            cls,
-            init_settings: SettingsSourceCallable,
-            env_settings: SettingsSourceCallable,
-            file_secret_settings: SettingsSourceCallable,
-        ) -> Tuple[SettingsSourceCallable, ...]:
-            return env_settings, init_settings, file_secret_settings
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type["BaseSettings"],
+        init_settings: Any,
+        env_settings: Any,
+        dotenv_settings: Any,
+        file_secret_settings: Any,
+    ) -> Tuple[Any, ...]:
+        return env_settings, init_settings, file_secret_settings
 
 
 # https://pydantic-docs.helpmanual.io/usage/dataclasses/
 # https://github.com/samuelcolvin/pydantic/issues/710
 # https://stackoverflow.com/questions/62011741/pydantic-dataclass-vs-basemodel
-# hydra does not work with BaseModel but pydentic dataclasses
+# hydra does not work with BaseModel but pydantic dataclasses
 
 
 class Dataset(BaseModel):
+    model_config = ConfigDict(
+        title="Dataset",
+        frozen=True,
+        str_to_lower=True,
+    )
+
     name: str
     path: str
-    zoom: conint(gt=18) = 19
+    zoom: Annotated[int, Field(gt=18)] = 19
 
-    class Config:
-        title = "Dataset"
-        # max_anystr_length = 10
-        allow_mutation = False
-        validate_assignment = True
-        anystr_lower = True
-        validate_all = True
-        use_enum_values = True
-
-    @validator("path")
+    @field_validator("path")
+    @classmethod
     def validate_path(cls, path: str) -> Path:
         p = Path(path)
         if p.exists():
@@ -74,28 +59,26 @@ class Dataset(BaseModel):
         return p
 
 
-log.info("Dataset schema:\n%s", Dataset.schema_json(indent=2))
+log.info("Dataset schema:\n%s", json.dumps(Dataset.model_json_schema(), indent=2))
 
 
 VBT = TypeVar("VBT", bound="VersionModel")
 
 
 class VersionModel(BaseModel, abc.ABC):
-    v: Literal["inf"] = Field(float("inf"), const=True)
+    model_config = ConfigDict(
+        title="Model",
+        frozen=True,
+        str_max_length=10,
+        str_to_lower=True,
+    )
 
-    class Config:
-        title = "Model"
-        allow_mutation = False
-        max_anystr_length = 10
-        validate_assignment = True
-        anystr_lower = True
-        validate_all = True
-        use_enum_values = True
+    v: Literal["inf"] = Field(float("inf"), frozen=True)
 
     def version(self) -> float:
         return self.v
 
-    def _next_version_model(self) -> float:
+    def _next_version_model(self) -> Optional[float]:
         versions = list(fake_registry.keys())
         versions.sort()
         idx = versions.index(self.v) + 1
@@ -113,16 +96,12 @@ class VersionModel(BaseModel, abc.ABC):
 
 
 class Model1(VersionModel):
-    # https://pydantic-docs.helpmanual.io/usage/types/#arguments-to-constr
-    type: str  # constr(to_lower=True)
-    num_layers: conint(ge=3)
-    width: Optional[conint(ge=0)]
-    # v: float = Field(1.0, const=True)
-    zoom: conint(gt=18) = 19
-    v: Literal[1.0] = Field(1.0, const=True)
+    type: str
+    num_layers: Annotated[int, Field(ge=3)]
+    width: Optional[Annotated[int, Field(ge=0)]]
+    zoom: Annotated[int, Field(gt=18)] = 19
+    v: Literal[1.0] = Field(1.0, frozen=True)
 
-    # @classmethod
-    # def to_next(cls, instance: Type[VBT]) -> BaseModel:
     def to_next(self) -> Optional[BaseModel]:
         next_class = self.next_version()
         if next_class != Model2:
@@ -132,16 +111,15 @@ class Model1(VersionModel):
         logging.warning("==============Migrating from 1->2 ==============")
         logging.warning("================================================")
 
-        d = self.dict()
+        d = self.model_dump()
         d.pop("v")
         return Model2(**d)
 
 
 class Model2(Model1):
-    width: conint(ge=5)
-    context: conint(ge=256) = 256
-    # v: float = Field(2.0, const=True)
-    v: Literal[2.0] = Field(2.0, const=True)
+    width: Annotated[int, Field(ge=5)]
+    context: Annotated[int, Field(ge=256)] = 256
+    v: Literal[2.0] = Field(2.0, frozen=True)
 
     def to_next(self) -> Optional[BaseModel]:
         next_class = self.next_version()
@@ -153,16 +131,17 @@ class Model2(Model1):
         logging.warning("================================================")
 
         return Model3(
-            new_context=self.context,
+            new_context=max(self.context, 512),
             num_layers=self.num_layers,
             type=self.type,
             width=self.width,
             zoom=self.zoom,
         )
 
+
 class Model3(Model1):
-    new_context: conint(ge=512, le=1300) = 512
-    v: Literal[3.0] = Field(3.0, const=True)
+    new_context: Annotated[int, Field(ge=512, le=1300)] = 512
+    v: Literal[3.0] = Field(3.0, frozen=True)
 
     def to_next(self) -> Optional[BaseModel]:
         logging.warning("================================================")
@@ -172,15 +151,13 @@ class Model3(Model1):
         return None
 
 
-
-
 def migrate_to_latest(source_vm: VersionModel) -> VersionModel:
     version_ls = list(fake_registry.keys())
     version_ls.sort()
     source_idx = version_ls.index(source_vm.v)
     if source_idx + 1 == len(version_ls):
         return source_vm
-    
+
     vm = source_vm
     for _ in version_ls[source_idx + 1 :]:
         vm = vm.to_next()
@@ -189,9 +166,10 @@ def migrate_to_latest(source_vm: VersionModel) -> VersionModel:
 
 
 class Model(BaseModel):
-    # model: Union[Model1, Model2, Model3]
-    
-    def __new__(cls, **kwargs) -> VersionModel:
+    def __new__(cls, *args: Any, **kwargs: Any) -> VersionModel:
+        # Pydantic v2 may pass dict as single arg when validating nested model
+        if len(args) == 1 and isinstance(args[0], dict) and not kwargs:
+            kwargs = args[0]
         if "v" not in kwargs:
             raise Exception("Missing version info cant handle ")
         clazz = fake_registry.get(kwargs["v"])
@@ -201,13 +179,14 @@ class Model(BaseModel):
 
     @classmethod
     def schema_json(
-        cls, *, by_alias: bool = True, ref_template: str = None, **dumps_kwargs: Any
+        cls, *, by_alias: bool = True, ref_template: str = None, indent: int = 2, **dumps_kwargs: Any
     ) -> str:
+        from pydantic import TypeAdapter
+
         _Models = Annotated[Union[Model1, Model2, Model3], Field(discriminator="v")]
-        _schema = schema_json_of(_Models, title="Model Schema", indent=2)
-        return _schema        
-
-
+        adapter = TypeAdapter(_Models)
+        schema_dict = adapter.json_schema()
+        return json.dumps(schema_dict, indent=indent, **dumps_kwargs)
 
 
 fake_registry = {1.0: Model1, 2.0: Model2, 3.0: Model3}
@@ -215,7 +194,7 @@ fake_registry = {1.0: Model1, 2.0: Model2, 3.0: Model3}
 
 class Config(BaseModel):
     dataset: Dataset
-    model: Model
+    model: Union[Model1, Model2, Model3]
     secrets: Secrets
 
 
@@ -225,29 +204,34 @@ class Config(BaseModel):
 # # cs.store(name="model", node=Model)
 # cs.store(group="model", name="std", node=Model)
 
-'''
+"""
     python example.py model=resnet_v3
     python example.py model=resnet_v3 +model.zoom=25
     python example.py model=resnet_v2_interpolate
     python example.py
     python example.py model.context=512 dataset.name=IMAGENET +model.zoom=21
     python example.py --config-path outputs/example/2022-03-10_12-51-45/.hydra/ --config-name config
-'''
+"""
 
-@hydra.main(config_path="conf", config_name="config")
+
+@hydra.main(config_path="conf", config_name="config", version_base="1.3")
 def experiment(cfg: Config) -> None:
     log.info("Info level message")
-    
-    # _Models = Annotated[Union[Model1, Model2, Model3], Field(discriminator="v")]
-    # log.info(schema_json_of(_Models, title="Model Schema", indent=2))
+
     log.info(Model.schema_json(indent=2))
-    
-    Config.schema_json(indent=2)
-    
-    log.info(HydraConfig.get().job.name)    
-    # conf = OmegaConf.load('source/example.yaml')
+
+    json.dumps(Config.model_json_schema(), indent=2)
+
+    log.info(HydraConfig.get().job.name)
     OmegaConf.resolve(cfg)
-    r_model = Config(**cfg)
+    cfg_dict = OmegaConf.to_container(cfg, resolve=True)
+    # Manually construct model to ensure kwargs reach Model.__new__
+    model_instance = Model(**cfg_dict["model"])
+    r_model = Config(
+        dataset=Dataset(**cfg_dict["dataset"]),
+        model=model_instance,
+        secrets=Secrets(**cfg_dict["secrets"]),
+    )
     x_conf = OmegaConf.to_object(cfg)
 
     log.info(f"Title={cfg.dataset.name}, size={cfg.model.type}")
