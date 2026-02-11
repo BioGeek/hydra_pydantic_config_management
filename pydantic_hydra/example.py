@@ -7,7 +7,7 @@ from typing import Any, Literal, Optional, Tuple, TypeVar, Union
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import OmegaConf
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing_extensions import Annotated
 
 import hydra
@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 
 class Secrets(BaseSettings):
-    model_config = ConfigDict(env_nested_delimiter="_")
+    model_config = SettingsConfigDict(env_nested_delimiter="_")
 
     api_key: str = ""
     token: str

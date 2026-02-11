@@ -1,86 +1,86 @@
+"""
+Pydantic-only example: BaseModel structured config.
+
+This demonstrates config validation using Pydantic BaseModel (Pydantic v2 syntax).
+Compare with model_dc.py (dataclass) and pydantic_hydra/example.py (Hydra + Pydantic).
+
+Run: python -m pydantic.model
+"""
+import json
 import logging
-import sys
 from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import Optional, Tuple
 
-from pydantic import (
-    BaseModel,
-    BaseSettings,
-    Field,
-    PositiveInt,
-    conint,
-    constr,
-    schema,
-    schema_json_of,
-    validator,
-)
-from pydantic.dataclasses import dataclass
-from pydantic.env_settings import SettingsSourceCallable
-
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing_extensions import Annotated
 
 log = logging.getLogger(__name__)
 
 
 class Dataset(BaseModel):
+    """Dataset config with path validation."""
+
+    model_config = ConfigDict(
+        title="Dataset",
+        frozen=True,
+        str_max_length=10,
+        str_to_lower=True,
+    )
+
     name: str
     path: str
 
-    @validator("path")
+    @field_validator("path")
+    @classmethod
     def validate_path(cls, path: str) -> Path:
         if Path(path).exists():
             print("exist")
         return Path(path)
 
-    class Config:
-        title = "Dataset"
-        max_anystr_length = 10
-        allow_mutation = False
-        validate_assignment = True
-        anystr_lower = True
-        validate_all = True
-        use_enum_values = True        
-
 
 class Model(BaseModel):
-    type: str
-    num_layers: conint(ge=3)
-    width: Optional[conint(ge=0)]
+    """Model config with constrained types and custom validation."""
 
-    @validator("type")
-    def validate_supported_type(cls, type: str) -> str:
-        if type not in ["alex", "le"]:
-            raise ValueError(f"'type' canonly be [alex, le] got: {type}")
-        return type
+    type: str
+    num_layers: Annotated[int, Field(ge=3)]
+    width: Optional[Annotated[int, Field(ge=0)]]
+
+    @field_validator("type")
+    @classmethod
+    def validate_supported_type(cls, value: str) -> str:
+        if value not in ["alex", "le"]:
+            raise ValueError(f"'type' can only be [alex, le] got: {value}")
+        return value
 
 
 class Secrets(BaseSettings):
-    api_key: str = Field("", env="api_key")
+    """Settings from env, init, or file secrets (Pydantic v2: pydantic-settings)."""
+
+    model_config = SettingsConfigDict(env_nested_delimiter="_")
+
+    api_key: str = ""
     token: str
 
-    class Config:
-        # case_sensitive = True
-        env_nested_delimiter = "_"
-
-        @classmethod
-        def customise_sources(
-            cls,
-            init_settings: SettingsSourceCallable,
-            env_settings: SettingsSourceCallable,
-            file_secret_settings: SettingsSourceCallable,
-        ) -> Tuple[SettingsSourceCallable, ...]:
-            return env_settings, init_settings, file_secret_settings
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type["BaseSettings"],
+        init_settings: object,
+        env_settings: object,
+        dotenv_settings: object,
+        file_secret_settings: object,
+    ) -> Tuple[object, ...]:
+        return env_settings, init_settings, file_secret_settings
 
 
 class Config(BaseModel):
+    """Top-level config composing dataset, model, and secrets."""
+
     dataset: Dataset
     model: Model
-    secret: Secrets
+    secrets: Secrets
 
 
-
-
-
-
-
-if __name__ == "__main__":    
-    print(Config.schema_json(indent=2))
+if __name__ == "__main__":
+    print(json.dumps(Config.model_json_schema(), indent=2))
