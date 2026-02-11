@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 """
 
 
-@hydra.main(config_path="conf", config_name="config")
+@hydra.main(config_path="conf", config_name="config", version_base=None)
 def my_app(cfg: DictConfig) -> None:
     log.info("Type of cfg is: %s", type(cfg))
     cfg_dict = OmegaConf.to_container(cfg, throw_on_missing=False, resolve=True)

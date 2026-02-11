@@ -1,4 +1,6 @@
 defaults:
+  - base_config
   - db: mysql
   - ui: full
   - schema: school
+  - _self_

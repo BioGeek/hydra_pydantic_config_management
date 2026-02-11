@@ -55,9 +55,9 @@ class Config:
 
 
 cs = ConfigStore.instance()
-cs.store(name="config", node=Config)
-cs.store(group="db", name="mysql", node=MySQLConfig)
-cs.store(group="db", name="postgresql", node=PostGreSQLConfig)
+cs.store(name="base_config", node=Config)
+cs.store(group="db", name="base_mysql", node=MySQLConfig)
+cs.store(group="db", name="base_postgresql", node=PostGreSQLConfig)
 cs.store(name="ui", node=View)
 cs.store(name="schema", node=Schema)
 
@@ -72,7 +72,7 @@ cs.store(name="schema", node=Schema)
 """
 
 
-@hydra.main(config_path="conf", config_name="config")
+@hydra.main(config_path="conf", config_name="config", version_base="1.3")
 def my_app(cfg: Config) -> None:    
     log.info("Type of cfg is: %s", type(cfg))
     cfg_dict = OmegaConf.to_container(cfg, throw_on_missing=False, resolve=True)

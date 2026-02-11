@@ -1,3 +1,5 @@
+defaults:
+  - base_postgresql
 driver: postgresql
 user: postgres_user
 pwd: drowssap

@@ -1,3 +1,5 @@
+defaults:
+  - base_mysql
 driver: mysql
 user: omry
 pwd: secret
