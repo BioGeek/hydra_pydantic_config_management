@@ -45,8 +45,14 @@ python dynamic.py
 
 ```python
 cfg_dict = OmegaConf.to_container(cfg, resolve=True)
-r_model = Config(**cfg_dict)
+r_model = Config(
+    dataset=Dataset(**cfg_dict["dataset"]),
+    model=Model(**cfg_dict["model"]),
+    secrets=Secrets(**cfg_dict["secrets"]),
+)
 ```
+
+*(Manual construction is needed for nested models with custom `__new__`—Pydantic v2’s validation path doesn’t pass kwargs correctly.)*
 
 Versioned config (Model1→2→3), schema export, `BaseSettings` for secrets.
 
